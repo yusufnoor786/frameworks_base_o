@@ -54,7 +54,8 @@ constructor(
     override val isWeatherEnabled: StateFlow<Boolean> =
         secureSettings
             .observerFlow(
-                names = arrayOf(Settings.Secure.LOCKSCREEN_SMARTSPACE_ENABLED),
+                names = arrayOf(Settings.Secure.LOCKSCREEN_SMARTSPACE_ENABLED,
+                                Settings.Secure.LOCK_SCREEN_CUSTOM_CLOCK_STYLE),
                 userId = UserHandle.USER_ALL,
             )
             .onStart { emit(Unit) }
@@ -70,10 +71,16 @@ constructor(
     }
 
     private fun getLockscreenWeatherEnabled(): Boolean {
-        return secureSettings.getIntForUser(
+        val smartspaceEnabled = secureSettings.getIntForUser(
             Settings.Secure.LOCKSCREEN_SMARTSPACE_ENABLED,
             1,
             userTracker.userId
         ) == 1
+        val customClockEnabled = secureSettings.getIntForUser(
+            Settings.Secure.LOCK_SCREEN_CUSTOM_CLOCK_STYLE,
+            0,
+            userTracker.userId
+        ) != 0
+        return smartspaceEnabled && !customClockEnabled
     }
 }

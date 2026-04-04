@@ -17,8 +17,13 @@
 package com.android.systemui.mist.volume
 
 import android.content.Context
+import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
+import android.os.UserHandle
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.provider.Settings
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.plugins.VolumeDialog
 import com.android.systemui.plugins.VolumeDialogController
@@ -29,6 +34,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import lineageos.providers.LineageSettings
 import javax.inject.Inject
 
 /**
@@ -50,10 +56,27 @@ class IosVolumeDialogPlugin @Inject constructor(
 
     private var isShowing = false
     private var isExpanded = false
+    private var isOnLeft = false
 
     companion object {
         private const val DISMISS_TIMEOUT_MS = 3000L
         private const val DISMISS_TIMEOUT_EXPANDED_MS = 5000L
+    }
+
+    // ── VOLUME_PANEL_ON_LEFT observer ────────────────────────────────────────
+    private val volumePanelOnLeftObserver = object : ContentObserver(handler) {
+        override fun onChange(selfChange: Boolean) {
+            val onLeft = LineageSettings.Secure.getIntForUser(
+                context.contentResolver,
+                LineageSettings.Secure.VOLUME_PANEL_ON_LEFT,
+                0,
+                UserHandle.USER_CURRENT,
+            ) != 0
+            if (onLeft != isOnLeft) {
+                isOnLeft = onLeft
+                recreateDialog()
+            }
+        }
     }
 
     private val controllerCallbacks = object : VolumeDialogController.Callbacks {
@@ -73,6 +96,41 @@ class IosVolumeDialogPlugin @Inject constructor(
             handler.post {
                 showDialog()
                 rescheduleAutoDismiss()
+
+                // Auto-expand panel on key press if setting is enabled
+                val expandOnKey = Settings.Secure.getIntForUser(
+                    context.contentResolver,
+                    Settings.Secure.IOS_VOLUME_EXPAND_ON_KEY,
+                    0,
+                    UserHandle.USER_CURRENT,
+                ) != 0
+                if (expandOnKey) {
+                    dialog?.expandPanel()
+                }
+
+                // Fire haptic feedback for physical key presses if the setting is enabled
+                val hapticEnabled = Settings.Secure.getIntForUser(
+                    context.contentResolver,
+                    Settings.Secure.VOLUME_DIALOG_HAPTIC_FEEDBACK,
+                    1,
+                    UserHandle.USER_CURRENT,
+                ) != 0
+                if (hapticEnabled) {
+                    val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                    if (vibrator?.hasVibrator() == true) {
+                        // EFFECT_TICK = lightweight per-step click, matching drag behaviour.
+                        // Fall back to a short one-shot if predefined effects aren't supported.
+                        try {
+                            vibrator.vibrate(
+                                VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK)
+                            )
+                        } catch (_: Exception) {
+                            vibrator.vibrate(
+                                VibrationEffect.createOneShot(18L, VibrationEffect.DEFAULT_AMPLITUDE)
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -90,7 +148,30 @@ class IosVolumeDialogPlugin @Inject constructor(
 
     override fun init(windowType: Int, callback: VolumeDialog.Callback) {
         pluginScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-        dialog = IosVolumeDialog(context,
+
+        // Read the current setting before creating the first dialog
+        isOnLeft = LineageSettings.Secure.getIntForUser(
+            context.contentResolver,
+            LineageSettings.Secure.VOLUME_PANEL_ON_LEFT,
+            0,
+            UserHandle.USER_CURRENT,
+        ) != 0
+
+        // Observe future changes
+        context.contentResolver.registerContentObserver(
+            LineageSettings.Secure.getUriFor(LineageSettings.Secure.VOLUME_PANEL_ON_LEFT),
+            false,
+            volumePanelOnLeftObserver,
+            UserHandle.USER_ALL,
+        )
+
+        createDialog()
+        controller.addCallback(controllerCallbacks, handler)
+    }
+
+    private fun createDialog() {
+        dialog = IosVolumeDialog(
+            context,
             onExpansionChanged = { expanded ->
                 isExpanded = expanded
                 rescheduleAutoDismiss()
@@ -100,9 +181,20 @@ class IosVolumeDialogPlugin @Inject constructor(
             onDismiss = {
                 isShowing = false
                 controller.notifyVisible(false)
-            }
-        )
-        controller.addCallback(controllerCallbacks, handler)
+            },
+        ).apply {
+            updateWindowGravity(isOnLeft)
+        }
+    }
+
+    private fun recreateDialog() {
+        val wasShowing = isShowing
+        // Silently close the old dialog
+        dialog?.quickDismiss()
+        dialog = null
+        isShowing = false
+        createDialog()
+        if (wasShowing) showDialog()
     }
 
     private fun showDialog() {
@@ -140,6 +232,7 @@ class IosVolumeDialogPlugin @Inject constructor(
 
     override fun destroy() {
         controller.removeCallback(controllerCallbacks)
+        context.contentResolver.unregisterContentObserver(volumePanelOnLeftObserver)
         autoDismissJob?.cancel()
         dialog?.quickDismiss()
         dialog = null
@@ -147,3 +240,4 @@ class IosVolumeDialogPlugin @Inject constructor(
         pluginScope = null
     }
 }
+

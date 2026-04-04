@@ -64,6 +64,12 @@ class IosVolumeDialog(
     var dismissTrigger by mutableStateOf(false)
         private set
 
+    // ── Expand-from-key trigger (read by Compose) ───────────────────────────
+    var expandTrigger by mutableStateOf(false)
+        private set
+
+    var isLeftSide by mutableStateOf(false)
+
     init {
         savedStateRegistryController.performRestore(null)
     }
@@ -91,7 +97,7 @@ class IosVolumeDialog(
 
         val lp = win.attributes
         lp.format = PixelFormat.TRANSLUCENT
-        lp.gravity = Gravity.CENTER_VERTICAL or Gravity.END
+        lp.gravity = Gravity.CENTER_VERTICAL or if (isLeftSide) Gravity.START else Gravity.END
         lp.title = "IosVolumeDialog"
         lp.windowAnimations = -1
         lp.width = WindowManager.LayoutParams.WRAP_CONTENT
@@ -109,6 +115,8 @@ class IosVolumeDialog(
             setContent {
                 IosVolumePanelScreen(
                     dismissTrigger = dismissTrigger,
+                    expandTrigger = expandTrigger,
+                    isLeftSide = isLeftSide,
                     onExpansionChanged = onExpansionChanged,
                     onInteractionStart = onInteractionStart,
                     onInteractionEnd = onInteractionEnd,
@@ -117,6 +125,7 @@ class IosVolumeDialog(
                         dismiss()
                         onDismiss()
                     },
+                    onExpandConsumed = { expandTrigger = false },
                 )
             }
         }
@@ -147,6 +156,19 @@ class IosVolumeDialog(
     fun dismissAnimated() {
         dismissTrigger = true
         // The screen observes dismissTrigger and calls onDismissed() after animation
+    }
+
+    /** Requests the panel to auto-expand (triggered by physical volume key). */
+    fun expandPanel() {
+        expandTrigger = true
+        // IosVolumePanelScreen will consume this and reset via onExpandConsumed
+    }
+
+    fun updateWindowGravity(isLeftSide: Boolean) {
+        this.isLeftSide = isLeftSide
+        window?.setGravity(
+            (if (isLeftSide) Gravity.START else Gravity.END) or Gravity.CENTER_VERTICAL
+        )
     }
 
     /** Immediately dismisses without animation (e.g. screen off). */

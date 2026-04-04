@@ -404,9 +404,11 @@ constructor(
             setAlpha(weatherId, if (showWeather) 1f else 0f)
 
             val showDateView =
-                !keyguardClockViewModel.hasCustomWeatherDataDisplay.value || !isLargeClockVisible
+                keyguardSmartspaceViewModel.isSmartspaceEnabled && (!keyguardClockViewModel.hasCustomWeatherDataDisplay.value || !isLargeClockVisible)
             setVisibility(dateId, if (showDateView) VISIBLE else GONE)
             setAlpha(dateId, if (showDateView) 1f else 0f)
+
+            setVisibility(sharedR.id.bc_smartspace_view, if (keyguardSmartspaceViewModel.isSmartspaceEnabled) VISIBLE else GONE)
 
             if (clockReactiveSmartspaceLayout()) {
                 if (

@@ -189,3 +189,4 @@ private class MobileIconInteractorKairosAdapter(
     override val shouldShowFourgIcon: StateFlow<Boolean>,
     override val disableStackedMobileIcons: StateFlow<Boolean>,
 ) : MobileIconInteractor
+
